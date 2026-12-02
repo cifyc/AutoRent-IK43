@@ -1,117 +1,56 @@
-# AutoRent — базова структура коду (ЛР №4)
+# AutoRent — лабораторні роботи №5–6
 
-Навчальний вебсервіс оренди автомобілів. Студенти: **Смакота Іван, Перець Єгор (ІК-43)**. На основі лабораторних №1–3. Версія каркаса: `0.1.0`.
+**Смакота Іван, Перець Єгор, ІК-43.** Навчальний вебсервіс оренди авто, модульний моноліт: React/TypeScript → Django REST Framework → PostgreSQL. Версія 0.2.0. Історія попередніх лабораторних збережена в Git.
 
-## 1. Що є в репозиторії
+## Запуск
 
-```text
-AutoRent_Lab4_Project/
-├── backend/                    Python, Django REST Framework
-│   ├── manage.py
-│   ├── config/                 налаштування, маршрути
-│   ├── apps/catalog/           Car, MaintenanceBlock, каталог
-│   ├── apps/bookings/          Booking, BookingService, API
-│   └── autorent_core/          незалежні від Django бізнес-правила
-├── frontend/                   React + TypeScript + Vite
-│   └── src/                    каталог, API-клієнт, стилі
-├── tests/                      unit-тести без зовнішніх пакетів
-├── docs/                       архітектура, відповідність вимогам, Git-інструкція
-├── docker-compose.yml          PostgreSQL + Django + Vite для локальної демонстрації
-├── .env.example
-└── .gitignore
+Docker Desktop / Docker Engine + Compose. У корені:
+
+```bash
+docker compose up --build -d
+docker compose ps
+docker compose exec backend python manage.py createsuperuser
 ```
 
-## 2. Автономні тести (Windows, Linux, macOS)
+Міграції та демонстраційні авто завантажуються під час старту. Вебінтерфейс: http://localhost:5173/ ; API: http://localhost:8000/api/cars/ ; адмінпанель: http://localhost:8000/admin/ . Для виходу `docker compose down` (не додавайте -v, якщо треба зберегти дані). Налаштування Compose призначені виключно для локальної демонстрації.
 
-Для Python 3.11+ у корені проєкту. На Windows бібліотеці `zoneinfo` потрібна база часових поясів `tzdata` (без неї тест `Europe/Kyiv` помилково завершується з `ZoneInfoNotFoundError`):
+Без Docker: Python 3.12, Node 22; у backend створити venv, встановити `pip install -r requirements.txt`, виконати `python manage.py migrate`, `python manage.py seed_demo`, `python manage.py runserver`. У frontend: `npm install`, `npm run dev`. SQLite за відсутності DB_HOST використовується лише для ознайомлення; конкурентність перевіряється на PostgreSQL.
+
+## Компоненти
+
+- backend/autorent_core — чисті правила періодів, ціни, переходів станів.
+- backend/apps/catalog — картки, пошук, фільтри, автопарк.
+- backend/apps/bookings — транзакції, історія, обране, оцінки, аудит і outbox.
+- backend/config — налаштування, HTTP/JSON, сесія та CSRF.
+- frontend — React UI, Vite proxy та API-клієнт.
+- tests — незалежні тести, системні сценарії; backend/apps/bookings/tests*.py — компонентні тести.
+- docs — трасування вимог, документація та тестування.
+
+## Сценарій демонстрації
+
+Зареєструватися; вибрати авто та майбутній період; перевірити ціну; погодитись з умовами; створити бронювання; перевірити його в історії. Повторне бронювання на ті самі дати має отримати 409. За 24 години або більше клієнт може скасувати бронювання. Менеджер працює зі статусами, ТО та каталогом; суперкористувач управляє доступом у Django admin. Неповна доба округлюється вгору (49 год → 3 доби; 1200 × 3 = 3600 грн). Застава окремо.
+
+## API
+
+GET /api/session/ (CSRF cookie), POST /api/register/, /api/login/, /api/logout/; GET /api/cars/ (city, category, search, min_price, max_price, starts_at, ends_at); GET /api/cars/{id}/quote/ (starts_at, ends_at); POST /api/bookings/ (car_id, starts_at, ends_at, terms_accepted); GET /api/bookings/my/; POST /api/bookings/{id}/cancel/, /activate/, /complete/, /manager-cancel/, /review/; GET /api/favorites/, POST/DELETE /api/favorites/{id}/; POST /api/maintenance/; GET /api/health/. Для змін потрібні cookie сесії та X-CSRFToken; дати — ISO 8601 з часовим поясом.
+
+## Перевірки
 
 ```bash
 python -m pip install -r requirements-test.txt
 python -m unittest discover -s tests -v
+docker compose exec backend python manage.py check
+docker compose exec backend python manage.py makemigrations --check --dry-run
+docker compose exec backend python manage.py test apps --verbosity 2
+docker compose exec frontend npm run build
 ```
 
-Якщо Python 3.14 встановлено в `C:\Python314`, у PowerShell можна виконати:
+Автоматичні прогони: [GitHub Actions](https://github.com/cifyc/AutoRent-IK43/actions). Матриця: [docs/REQUIREMENTS_TRACE.md](docs/REQUIREMENTS_TRACE.md). Результати та відсоток покриття слід брати з фактичного прогону, а не з очікуваних значень.
 
-```powershell
-& C:\Python314\python.exe -m pip install -r requirements-test.txt
-& C:\Python314\python.exe -m unittest discover -s tests -v
-```
+## Email та аудит
 
-Після публікації GitHub Actions запускає ці автономні тести на Windows та Ubuntu для Python 3.12 і 3.14. Перебіг і результати автоматичних перевірок доступні у вкладці [Actions](https://github.com/cifyc/AutoRent-IK43/actions).
+`docker compose exec backend python manage.py send_outbox` друкує email у консоль локально. Для реальної доставки налаштувати EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend, EMAIL_HOST/PORT/HOST_USER/HOST_PASSWORD/USE_TLS та DEFAULT_FROM_EMAIL у середовищі backend. Запуск за розкладом потребує окремої конфігурації. `python manage.py prune_audit` видаляє записи старші 90 днів; запускати щодня. Не передавати паролі чи секрети в Git.
 
-Перевіряються: ціна (49 год = 3 доби), сусідні інтервали, коректність часу, 24-годинне скасування, правила переходів, часовий пояс. Ці тести не замінюють інтеграційного чи конкурентного тестування Django/PostgreSQL.
+## Межі
 
-## 3. Запуск із Docker Compose (рекомендовано)
-
-Потрібні Docker Engine та Compose, доступ до інтернету для завантаження образів і залежностей.
-
-```bash
-docker compose up --build -d
-docker compose exec backend python manage.py makemigrations catalog bookings
-docker compose exec backend python manage.py migrate
-docker compose exec backend python manage.py createsuperuser
-docker compose exec backend python manage.py seed_demo
-```
-
-**Важливо:** міграції створюються після першого `up`; доки вони не застосовані, API звернення до таблиць можуть відповідати помилкою. Відкрийте http://localhost:8000/admin/ та додайте опублікований Car. Каталог: http://localhost:5173/; API: http://localhost:8000/api/cars/.
-
-Для повторного запуску після першого `makemigrations` достатньо `docker compose up -d`. У команді `docker compose down -v` обсяг бази буде видалено — не використовуйте її для збережених даних.
-
-### Локальний запуск без Docker
-
-Backend, Python 3.11+:
-
-```bash
-cd backend
-python -m venv .venv
-# macOS/Linux: source .venv/bin/activate
-# Windows: .venv\\Scripts\\activate
-pip install -r requirements.txt
-python manage.py makemigrations catalog bookings
-python manage.py migrate
-python manage.py createsuperuser
-python manage.py seed_demo
-python manage.py runserver
-```
-
-SQLite вмикається автоматично, якщо немає змінної `DB_HOST`; це **тільки для навчальної локальної роботи**. Для продемонстрованої блокувальної конкурентної логіки потрібна PostgreSQL.
-
-Frontend, Node.js 20+:
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-## 4. Основні API-маршрути
-
-| Метод | URL | Призначення |
-|---|---|---|
-| GET | `/api/cars/` | Опубліковані авто, фільтр `?city=Київ` |
-| POST | `/api/bookings/` | Створити бронювання (сесія клієнта, прийняті умови) |
-| GET | `/api/bookings/my/` | Власні бронювання |
-| POST | `/api/bookings/{id}/cancel/` | Самостійне скасування ≥24 год |
-| POST | `/api/bookings/{id}/activate/` | Видача (staff) |
-| POST | `/api/bookings/{id}/complete/` | Повернення (staff) |
-| POST | `/api/bookings/{id}/manager-cancel/` | Скасування менеджером із `reason` (staff) |
-
-Формат POST `/api/bookings/`:
-
-```json
-{"car_id":1,"starts_at":"2027-01-10T12:00:00+02:00","ends_at":"2027-01-12T13:00:00+02:00","terms_accepted":true}
-```
-
-Для захищених запитів використовується session authentication Django. Вебсторінка каталогу в цьому каркасі ще не містить форми входу/бронювання; API можна перевірити через DRF browsable API після входу в адмінпанель/сесії. Виробничий захист і профілі користувачів не завершені.
-
-## 5. Ролі учасників
-
-- **Смакота Іван:** вимоги та UX, фронтенд React/TS, каталог, картки авто, клієнтські сценарії.
-- **Перець Єгор:** Django/DRF, PostgreSQL, моделі Booking/Car, транзакції та тести.
-- **Обидва:** уточнення вимог, код-рев’ю, інтеграція й документація.
-
-Репозиторій опубліковано: [cifyc/AutoRent-IK43](https://github.com/cifyc/AutoRent-IK43). У папці `docs/GIT_WORKFLOW.md` наведено Git-команди та порядок перевірки змін. Відкриті Pull Request: [№1 — React-каталог](https://github.com/cifyc/AutoRent-IK43/pull/1) і [№2 — тести бронювання](https://github.com/cifyc/AutoRent-IK43/pull/2). У GitHub-історії є технічні коміти та окремі зміни для фронтенду й серверних тестів. **Ці коміти зроблені під час підготовки проєкту, а не від імені другого студента.** Реальне рев'ю має зробити учасник команди зі свого облікового запису.
-
-## 6. Межі та безпека
-
-Це лабораторний каркас, не готовий сайт. На публічному хостингу не можна використовувати `DJANGO_DEBUG=1`, тестові паролі з Compose або запускати `runserver` як production-сервер. Не реалізовано: платіжні операції, справжню поштову чергу, 90-денний аудит, блокування входу після 5 невдалих спроб, перевірку 20 паралельних запитів і автоматизований деплой. Блокування `select_for_update()` гарантує серіалізацію тільки на PostgreSQL і тільки коли всі конкурентні записи виконуються через той самий сервіс, а не напряму в Django admin.
+Функціональні сценарії реалізовані на рівні навчального коду; повнота перевіряється тестами. Місячну доступність, p95 під 100 сесіями, 1000 авто/10 000 акаунтів, production HTTPS, повну WCAG 2.2 AA, відновлення з резервної копії та останні дві версії кожного браузера не можна вважати підтвердженими без окремих вимірювань. SQLite не гарантує row locking. Реальна доставка email та production deployment потребують зовнішньої конфігурації.
