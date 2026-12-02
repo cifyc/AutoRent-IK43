@@ -20,7 +20,7 @@ export function Catalog(){
  function auth(e:FormEvent){e.preventDefault();void run(async()=>{const s=await request<Session>(register?'register/':'login/','POST',{username:name,password,...(register?{email,phone}:{})});S(s);W('');await refresh(s)})}
  return <main className="layout"><header><span className="eyebrow">ІК-43 · AUTORENT</span><h1>AutoRent</h1><p>Оренда автомобілів — каталог, доступність, ціна і бронювання.</p></header>
  {error&&<p role="alert" className="message">{error}</p>}{notice&&<p role="status" className="message">{notice}</p>}
- <section className="panel"><h2>Обліковий запис</h2>{session.authenticated?<><p>Вітаємо, {session.username}!</p><button disabled={busy} onClick={()=>void run(async()=>{const s=await request<Session>('logout/','POST');S(s);await refresh(s)})}>Вийти</button></>:<form onSubmit={auth}>
+ <section className="panel"><h2>Обліковий запис</h2>{session.authenticated?<><p>Вітаємо, {session.username}!</p><button disabled={busy} onClick={()=>void run(async()=>{const s=await request<Session>('logout/','POST');S(s);R(false);await refresh(s)})}>Вийти</button></>:<form onSubmit={auth}>
  <label>Ім’я користувача<input value={name} required autoComplete="username" onChange={e=>N(e.target.value)}/></label>
  {register&&<><label>Email<input type="email" value={email} required onChange={e=>E(e.target.value)}/></label><label>Телефон<input type="tel" value={phone} required onChange={e=>P(e.target.value)}/></label></>}
  <label>Пароль<input type="password" required value={password} onChange={e=>W(e.target.value)} autoComplete={register?'new-password':'current-password'}/></label>
