@@ -4,7 +4,7 @@ from django.db import transaction
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404
 from apps.catalog.models import Car, MaintenanceBlock
-from .models import Booking
+from .models import Booking, AuditEvent, OutboxMessage
 from autorent_core.rules import (
     BookingState, Period, PricingPolicy, ensure_client_cancel_allowed,
     ensure_future, ensure_transition,
@@ -33,13 +33,15 @@ class BookingService:
         ).exists():
             raise BookingConflict('Автомобіль недоступний у вибраний період.')
         quote = self.pricing.quote(period, car.daily_rate_uah, car.deposit_uah)
-        return Booking.objects.create(
+        booking = Booking.objects.create(
             user=user, car=car, starts_at=starts_at, ends_at=ends_at,
             status=Booking.Status.CONFIRMED,
             daily_rate_snapshot_uah=quote.daily_rate_uah,
             billable_days=quote.days, total_uah=quote.total_uah,
             deposit_snapshot_uah=quote.deposit_uah,
         )
+        self._record(booking, user, 'confirmed')
+        return booking
 
     @transaction.atomic
     def cancel_for_client(self, *, user, booking_id: int, now=None):
@@ -47,6 +49,7 @@ class BookingService:
         ensure_client_cancel_allowed(BookingState(obj.status), obj.starts_at, now or datetime.now(timezone.utc))
         obj.status = Booking.Status.CANCELLED
         obj.save(update_fields=['status'])
+        self._record(obj, user, 'cancelled')
         return obj
 
     @transaction.atomic
@@ -57,11 +60,18 @@ class BookingService:
         ensure_transition(BookingState(booking.status), next_state)
         booking.status = next_state.value
         if next_state == BookingState.CANCELLED:
-            if not reason.strip():
-                raise ValueError('Менеджер повинен указати причину скасування.')
+            if not reason.strip() or len(reason.strip()) > 255:
+                raise ValueError('Менеджер повинен указати причину скасування (до 255 символів).')
             booking.cancel_reason = reason.strip()
         booking.save(update_fields=['status', 'cancel_reason'])
+        self._record(booking, manager, next_state.value)
         return booking
+
+    @staticmethod
+    def _record(booking, actor, event):
+        AuditEvent.objects.create(actor=actor, action='booking_' + event, target=str(booking.pk), detail={'status': event})
+        if event in ('confirmed', 'cancelled') and booking.user.email:
+            OutboxMessage.objects.get_or_create(booking=booking, event=event, defaults={'recipient': booking.user.email})
 
     @transaction.atomic
     def create_maintenance(self, *, manager, car_id: int, starts_at, ends_at, reason: str = ''):

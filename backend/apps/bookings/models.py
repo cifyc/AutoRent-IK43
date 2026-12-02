@@ -31,6 +31,46 @@ class Booking(models.Model):
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(ends_at__gt=F('starts_at')), name='booking_valid_interval')]
         ordering = ['-created_at']
+        indexes = [models.Index(fields=['car', 'status', 'starts_at', 'ends_at'], name='booking_overlap_idx')]
 
     def __str__(self):
         return self.number
+
+
+class Profile(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    phone = models.CharField(max_length=24)
+
+class Favorite(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    car = models.ForeignKey('catalog.Car', on_delete=models.CASCADE)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('user', 'car'), name='unique_favorite')]
+
+class Review(models.Model):
+    booking = models.OneToOneField(Booking, on_delete=models.PROTECT)
+    rating = models.PositiveSmallIntegerField()
+    comment = models.TextField(blank=True, max_length=1000)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(rating__gte=1, rating__lte=5), name='rating_range')]
+
+class AuditEvent(models.Model):
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    action = models.CharField(max_length=40)
+    target = models.CharField(max_length=100)
+    detail = models.JSONField(default=dict)
+
+class OutboxMessage(models.Model):
+    booking = models.ForeignKey(Booking, on_delete=models.PROTECT)
+    recipient = models.EmailField()
+    event = models.CharField(max_length=20)
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(blank=True, null=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('booking', 'event'), name='unique_booking_message')]
+
+class LoginThrottle(models.Model):
+    key = models.CharField(max_length=64, unique=True)
+    attempts = models.PositiveIntegerField(default=0)
+    window_start = models.DateTimeField()

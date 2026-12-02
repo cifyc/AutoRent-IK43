@@ -48,7 +48,7 @@ class BookingViewSet(viewsets.GenericViewSet):
     @action(detail=True, methods=['post'])
     def cancel(self, request, pk=None):
         try:
-            booking = BookingService().cancel_for_client(user=request.user, booking_id=int(pk))
+            booking = BookingService().cancel_for_client(user=request.user, booking_id=pk)
         except AutoRentError as e:
             raise ValidationError({'detail': str(e)}) from e
         return Response(self.get_serializer(booking).data)
