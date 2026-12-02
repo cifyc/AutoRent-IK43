@@ -1,0 +1,66 @@
+name: Lab 6 integration and system tests
+on: [push, pull_request]
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: autorent
+          POSTGRES_USER: autorent
+          POSTGRES_PASSWORD: test_password
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U autorent"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DB_HOST: localhost
+      DB_NAME: autorent
+      DB_USER: autorent
+      DB_PASSWORD: test_password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements.txt coverage
+      - run: pip check
+      - run: python manage.py check
+        working-directory: backend
+      - run: python manage.py makemigrations --check --dry-run
+        working-directory: backend
+      - run: coverage run --branch --source=apps,config,autorent_core manage.py test apps --verbosity 2
+        working-directory: backend
+      - run: coverage report -m && coverage xml
+        working-directory: backend
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: backend/coverage.xml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install && npm run build && npx playwright install --with-deps
+        working-directory: frontend
+      - run: |
+          python manage.py migrate --noinput
+          python manage.py seed_demo
+          python manage.py runserver 127.0.0.1:8000 > /tmp/backend.log 2>&1 &
+        working-directory: backend
+      - run: |
+          npm run dev > /tmp/frontend.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:5173/api/health/; then break; fi
+            sleep 2
+          done
+          curl -fsS http://localhost:5173/api/health/
+          npx playwright test
+        working-directory: frontend
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: system-test-results
+          path: frontend/test-results

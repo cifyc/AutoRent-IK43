@@ -1,0 +1,27 @@
+import {test,expect} from '@playwright/test';
+test('register, select car, quote, book, cancel',async({page})=>{
+ await page.goto('/');
+ await page.getByRole('button',{name:'Створити обліковий запис'}).click();
+ const user='e2e'+Date.now()+Math.floor(Math.random()*10000);
+ await page.getByLabel('Ім’я користувача').fill(user);
+ await page.getByLabel('Email').fill(user+'@example.com');
+ await page.getByLabel('Телефон').fill('+380671234567');
+ await page.getByLabel('Пароль').fill('Strong-e2e-pass-573!');
+ await page.getByRole('button',{name:'Зареєструватися'}).click();
+ await expect(page.getByText('Вітаємо, '+user+'!')).toBeVisible();
+ await page.getByRole('button',{name:'Обрати Toyota Corolla'}).click();
+ const start=new Date(Date.now()+7*86400000+Math.floor(Math.random()*10000000000));
+ const end=new Date(start.getTime()+49*3600000);
+ const local=(d:Date)=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
+ await page.getByLabel('Початок оренди (час пристрою)').fill(local(start));
+ await page.getByLabel('Кінець оренди (час пристрою)').fill(local(end));
+ await page.getByRole('button',{name:'Перевірити доступність і ціну'}).click();
+ await expect(page.getByText(/Доступний · 3 діб · 3600.00 грн/)).toBeVisible();
+ await page.getByLabel(/Приймаю умови оренди/).check();
+ await page.getByRole('button',{name:'Підтвердити бронювання'}).click();
+ await expect(page.getByRole('status')).toContainText('створено');
+ await page.getByRole('button',{name:'Скасувати',exact:true}).click();
+ await expect(page.getByRole('status')).toContainText('скасовано');
+ await page.getByRole('button',{name:'Вийти',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Увійти',exact:true})).toBeVisible();
+});
